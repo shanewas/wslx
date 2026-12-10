@@ -69,10 +69,12 @@ Probes depend on which side you're on. Inside WSL it checks the
 `/etc/wsl.conf` interop settings, the kernel's `WSLInterop` binfmt entry
 (either spelling, `WSLInterop-late` included), a live `WSL_INTEROP` socket
 on WSL2, `wslpath`, `wsl.exe` and PowerShell. On Windows it checks
-`wsl.exe`, that the default distro boots, and PowerShell. Each failure
-prints its cause and the command that fixes it; nothing gets changed for
-you. Exit 0 when all green, 1 otherwise. `wslx doctor --json` gives the
-same list as JSON.
+`wsl.exe`, that the default distro boots, and PowerShell. Both sides also
+ask the other side for its `wslx` version: a mismatch fails and names
+both versions, and an install missing on the other side fails with its
+cause instead of hanging. Each failure prints its cause and the command
+that fixes it; nothing gets changed for you. Exit 0 when all green, 1
+otherwise. `wslx doctor --json` gives the same list as JSON.
 
 ## --json
 
@@ -104,7 +106,8 @@ the console alone; that one already renders Unicode.
 ## Install
 
 You install it twice: once inside your WSL distro, once on Windows. Each
-side runs its own binary and reaches the other through interop.
+side runs its own binary and reaches the other through interop. Keep
+both sides on the same release; `wslx doctor` flags a version mismatch.
 
 The snippets fetch the latest release, verify it against the release's
 `checksums.txt`, and use `amd64`; swap in `arm64` on ARM machines.

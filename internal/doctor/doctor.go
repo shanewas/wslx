@@ -7,6 +7,7 @@ package doctor
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -17,6 +18,7 @@ import (
 	"github.com/shanewas/wslx/internal/detect"
 	"github.com/shanewas/wslx/internal/pwshx"
 	"github.com/shanewas/wslx/internal/winrun"
+	"github.com/shanewas/wslx/internal/wslrun"
 )
 
 // Check is one health gate: OK plus the Fix command when failing.
@@ -41,17 +43,21 @@ func RunWith(probes []Probe) []Check {
 	return out
 }
 
+// LocalVersion is this side's wslx version, set by the CLI entry
+// point before Run; the skew probe compares the other side to it.
+var LocalVersion = "dev"
+
 // Probes returns the live-machine probe set for the current side.
 func Probes() []Probe {
 	switch detect.DetectSide() {
 	case detect.SideWindows:
-		return []Probe{checkWslExe, checkDefaultDistro, checkPwsh}
+		return []Probe{checkWslExe, checkDefaultDistro, checkPwsh, checkVersionSkew}
 	case detect.SideWSL:
 		p := []Probe{checkInteropConf, checkBinfmt}
 		if detect.IsWSL2() {
 			p = append(p, checkSocket)
 		}
-		return append(p, checkWindowsPathConf, checkWslpath, checkWslExe, checkPwsh, checkDistro)
+		return append(p, checkWindowsPathConf, checkWslpath, checkWslExe, checkPwsh, checkDistro, checkVersionSkew)
 	default:
 		return []Probe{checkSide}
 	}
@@ -147,6 +153,120 @@ func checkDistro() Check {
 		OK:   detect.Distro() != "",
 		Fix:  "Set WSL_DISTRO_NAME or pass --distro <name> (list distros with: wsl -l -q)",
 	}
+}
+
+func checkVersionSkew() Check {
+	otherSide := "Windows side"
+	if detect.DetectSide() == detect.SideWindows {
+		otherSide = "WSL side"
+	}
+	return skewCheck(LocalVersion, otherSide, queryOtherVersion)
+}
+
+// skewCheck compares this side's version with the other side's, as
+// reported by query. A query failure is a failing check with the
+// cause, never a hang: the live query runs under a timeout.
+func skewCheck(local, otherSide string, query func() (string, error)) Check {
+	name := "wslx version matches the " + otherSide
+	other, err := query()
+	if err != nil {
+		return Check{
+			Name: name,
+			OK:   false,
+			Fix:  fmt.Sprintf("Could not read the %s wslx version (%v). wslx must be installed on both sides; install it on the %s (see Install in README.md), then re-run `wslx doctor`", otherSide, err, otherSide),
+		}
+	}
+	if normalizeVersion(local) == normalizeVersion(other) {
+		return Check{Name: name, OK: true}
+	}
+	return Check{
+		Name: name,
+		OK:   false,
+		Fix:  fmt.Sprintf("This side runs wslx %s but the %s runs %s. Install the same release on the older side (see Install in README.md): `winget install Shanewas.wslx` on Windows, the release tarball or package in WSL", normalizeVersion(local), otherSide, normalizeVersion(other)),
+	}
+}
+
+// winVersionArgv builds the argv that asks the Windows-side wslx for
+// its version: the resolved wslx.exe plus the version command.
+func winVersionArgv(exe string) []string {
+	return []string{exe, "version"}
+}
+
+// queryOtherVersion runs the other side's `wslx version` through the
+// usual launch path for that direction and parses what it prints.
+func queryOtherVersion() (string, error) {
+	var argv []string
+	switch detect.DetectSide() {
+	case detect.SideWSL:
+		exe, err := winrun.Resolve("wslx.exe")
+		if err != nil {
+			return "", err
+		}
+		argv = winVersionArgv(exe)
+	case detect.SideWindows:
+		argv = wslrun.HopArgv("wsl.exe", "", []string{"wslx", "version"})
+	default:
+		return "", fmt.Errorf("no other side to query from %s", runtime.GOOS)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, argv[0], argv[1:]...).Output()
+	if err != nil {
+		if ctx.Err() == context.DeadlineExceeded {
+			return "", fmt.Errorf("timed out after 30s running `%s`", strings.Join(argv, " "))
+		}
+		var ee *exec.ExitError
+		if errors.As(err, &ee) && len(ee.Stderr) > 0 {
+			return "", fmt.Errorf("`%s` failed: %s", strings.Join(argv, " "), strings.TrimSpace(string(ee.Stderr)))
+		}
+		return "", err
+	}
+	return parseVersionOutput(string(out))
+}
+
+// parseVersionOutput extracts the version from the other side's
+// `wslx version` output: the human form ("wslx 0.1.2"), the --json
+// form, or a bare version. NUL bytes are dropped first, since a
+// Windows hop can deliver UTF-16 text.
+func parseVersionOutput(out string) (string, error) {
+	out = strings.TrimSpace(strings.ReplaceAll(out, "\x00", ""))
+	if out == "" {
+		return "", errors.New("empty version output")
+	}
+	if strings.HasPrefix(out, "{") {
+		var j struct {
+			Version string `json:"version"`
+		}
+		if err := json.Unmarshal([]byte(out), &j); err == nil && j.Version != "" {
+			return checkedVersion(j.Version)
+		}
+		return "", fmt.Errorf("unreadable version output %q", out)
+	}
+	fields := strings.Fields(out)
+	v := fields[0]
+	if v == "wslx" {
+		if len(fields) < 2 {
+			return "", fmt.Errorf("unreadable version output %q", out)
+		}
+		v = fields[1]
+	}
+	return checkedVersion(v)
+}
+
+// checkedVersion normalizes v and rejects anything that is not a
+// release version or a dev build.
+func checkedVersion(v string) (string, error) {
+	n := normalizeVersion(v)
+	if n == "dev" || (n != "" && n[0] >= '0' && n[0] <= '9') {
+		return n, nil
+	}
+	return "", fmt.Errorf("unreadable version %q", v)
+}
+
+// normalizeVersion drops the leading v a `go install` build records,
+// so both sides compare on the release number alone.
+func normalizeVersion(v string) string {
+	return strings.TrimPrefix(strings.TrimSpace(v), "v")
 }
 
 // wslConfFalse reports whether the INI file at path sets key=false

@@ -2,6 +2,7 @@ package doctor
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -61,6 +62,88 @@ func TestFormatHuman(t *testing.T) {
 	}
 	if !strings.Contains(out, "fix: run: fix-b") || !strings.Contains(out, "1/2 checks green") {
 		t.Fatalf("human lacks fix or tally:\n%s", out)
+	}
+}
+
+func TestWinVersionArgv(t *testing.T) {
+	got := winVersionArgv("/mnt/c/Users/me/wslx/wslx.exe")
+	want := []string{"/mnt/c/Users/me/wslx/wslx.exe", "version"}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("got %q want %q", got, want)
+	}
+}
+
+func TestParseVersionOutput(t *testing.T) {
+	cases := []struct {
+		in      string
+		want    string
+		wantErr bool
+	}{
+		{in: "wslx 0.1.2\n", want: "0.1.2"},
+		{in: "wslx v0.1.2\n", want: "0.1.2"},
+		{in: "0.1.2\n", want: "0.1.2"},
+		{in: "wslx dev\n", want: "dev"},
+		{in: `{"version":"0.1.2"}`, want: "0.1.2"},
+		{in: "w\x00s\x00l\x00x\x00 \x000\x00.\x001\x00.\x002\x00\n", want: "0.1.2"},
+		{in: "", wantErr: true},
+		{in: "  \n", wantErr: true},
+		{in: "wslx\n", wantErr: true},
+		{in: "wslx hello\n", wantErr: true},
+		{in: `{"version":""}`, wantErr: true},
+		{in: "{not json", wantErr: true},
+	}
+	for _, c := range cases {
+		got, err := parseVersionOutput(c.in)
+		if c.wantErr {
+			if err == nil {
+				t.Errorf("parseVersionOutput(%q) = %q, want error", c.in, got)
+			}
+			continue
+		}
+		if err != nil || got != c.want {
+			t.Errorf("parseVersionOutput(%q) = %q, %v; want %q", c.in, got, err, c.want)
+		}
+	}
+}
+
+func fakeQuery(version string, err error) func() (string, error) {
+	return func() (string, error) { return version, err }
+}
+
+func TestSkewCheckMatch(t *testing.T) {
+	c := skewCheck("0.1.2", "Windows side", fakeQuery("0.1.2", nil))
+	if !c.OK {
+		t.Fatalf("match must pass: %+v", c)
+	}
+	if c.Name != "wslx version matches the Windows side" {
+		t.Fatalf("name: %q", c.Name)
+	}
+	c = skewCheck("v0.1.2", "WSL side", fakeQuery("0.1.2", nil))
+	if !c.OK {
+		t.Fatalf("v-prefixed local must match bare other side: %+v", c)
+	}
+}
+
+func TestSkewCheckMismatch(t *testing.T) {
+	c := skewCheck("0.1.2", "Windows side", fakeQuery("0.1.1", nil))
+	if c.OK {
+		t.Fatalf("mismatch must fail: %+v", c)
+	}
+	if !strings.Contains(c.Fix, "0.1.2") || !strings.Contains(c.Fix, "0.1.1") {
+		t.Fatalf("fix must name both versions: %q", c.Fix)
+	}
+	if !strings.Contains(c.Fix, "same release") {
+		t.Fatalf("fix must say to install the same release: %q", c.Fix)
+	}
+}
+
+func TestSkewCheckOtherSideMissing(t *testing.T) {
+	c := skewCheck("0.1.2", "WSL side", fakeQuery("", errors.New(`"wslx" not found on the Windows side`)))
+	if c.OK {
+		t.Fatalf("unreachable other side must fail: %+v", c)
+	}
+	if !strings.Contains(c.Fix, "not found") || !strings.Contains(c.Fix, "both sides") {
+		t.Fatalf("fix must carry the cause and the both-sides install: %q", c.Fix)
 	}
 }
 

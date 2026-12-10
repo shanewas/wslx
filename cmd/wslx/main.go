@@ -390,6 +390,7 @@ func cmdDoctor(args []string) {
 	if len(args) != 0 {
 		usagef("doctor", "doctor takes no arguments")
 	}
+	doctor.LocalVersion = versionString()
 	checks := doctor.Run()
 	if jsonOut {
 		fmt.Print(doctor.FormatJSON(checks))
@@ -526,8 +527,10 @@ usage: wslx doctor [--json]
 Probes depend on the side. Inside WSL: wsl.conf interop settings, the
 binfmt entry, the interop socket (WSL2), wslpath, wsl.exe, PowerShell,
 distro name. On Windows: wsl.exe, that the default distro boots,
-PowerShell. Every failure prints cause plus the exact command that
-fixes it. Exit 0 when all green, 1 otherwise.
+PowerShell. Both sides also ask the other side for its wslx version
+and fail when it differs or cannot be read. Every failure prints
+cause plus the exact command that fixes it. Exit 0 when all green,
+1 otherwise.
 
 examples:
   wslx doctor

@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- `doctor` asks the other side for its `wslx` version and compares it
+  with this side's. A mismatch fails and names both versions plus the
+  fix (install the same release on the older side); an install missing
+  or unreachable on the other side fails with its cause instead of
+  hanging. The check is part of the `doctor --json` output like every
+  other check.
+
 ## [0.1.2] - 2026-10-01
 
 ### Added
