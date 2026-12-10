@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Releases: GoReleaser now only renders the winget manifests. The
+  release workflow runs `scripts/winget-schema-guard.sh` over them —
+  rewriting `ManifestVersion` and the `$schema` references to the
+  pinned current schema (1.28.0) and failing the release on a manifest
+  it does not recognise — then pushes them to the winget-pkgs fork and
+  opens the pull request itself. GoReleaser's hardcoded schema can no
+  longer stall a submission the way it did for 0.1.2.
+
 ### Added
 
 - `doctor` asks the other side for its `wslx` version and compares it

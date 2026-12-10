@@ -16,6 +16,10 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      # Winget publishing steps run only when the PAT secret exists; the
+      # schema guard below runs either way.
+      WINGET_PUBLISH: ${{ secrets.WINGET_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,5 +44,67 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Optional PAT (public_repo) for the winget pull request; unset = manifests only rendered into dist/.
+      - id: version
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "version=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          fi
+      # GoReleaser renders the winget manifests into dist/ (skip_upload) with
+      # a hardcoded schema; bump them to the current one before publishing,
+      # and fail the release here if a manifest is not what the guard knows.
+      - id: manifests
+        run: |
+          file=$(find dist -name 'Shanewas.wslx.yaml' -print -quit)
+          [ -n "$file" ] || { echo "no rendered winget manifests under dist/"; exit 1; }
+          dir=$(dirname "$file")
+          bash scripts/winget-schema-guard.sh "$dir"
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+      - if: env.WINGET_PUBLISH == 'true'
+        env:
           WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+          MANIFEST_DIR: ${{ steps.manifests.outputs.dir }}
+        run: |
+          set -euo pipefail
+          branch="wslx-$VERSION"
+          git clone --depth 1 --filter=blob:none --no-checkout \
+            "https://x-access-token:${WINGET_TOKEN}@github.com/shanewas/winget-pkgs.git" winget-pkgs
+          cd winget-pkgs
+          git sparse-checkout init --cone
+          git sparse-checkout set manifests/s/Shanewas/wslx
+          if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+            git fetch --depth 1 origin "$branch"
+            git checkout -B "$branch" FETCH_HEAD
+          else
+            git checkout master
+            git checkout -b "$branch"
+          fi
+          dest="manifests/s/Shanewas/wslx/$VERSION"
+          mkdir -p "$dest"
+          cp "$GITHUB_WORKSPACE/$MANIFEST_DIR"/*.yaml "$dest/"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$dest"
+          if git diff --cached --quiet; then
+            echo "winget manifests unchanged on $branch"
+          else
+            git commit -m "New version: Shanewas.wslx version $VERSION"
+            git push origin "$branch"
+          fi
+      - if: env.WINGET_PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          branch="wslx-$VERSION"
+          existing=$(gh pr list --repo microsoft/winget-pkgs --head "shanewas:$branch" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            echo "winget-pkgs PR #$existing already open; its branch was updated above"
+          else
+            gh pr create --repo microsoft/winget-pkgs --base master --head "shanewas:$branch" \
+              --title "New version: Shanewas.wslx version $VERSION" \
+              --body "Rendered by GoReleaser in the wslx release workflow; manifest schema bumped by scripts/winget-schema-guard.sh before publishing."
+          fi

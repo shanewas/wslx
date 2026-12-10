@@ -34,9 +34,12 @@ nfpms:
       - deb
       - rpm
 
-# Opens the microsoft/winget-pkgs pull request from the shanewas/winget-pkgs
-# fork when WINGET_TOKEN (a PAT with public_repo) is set; otherwise the
-# manifests are only written to dist/ for a manual submission.
+# Render-only: GoReleaser hardcodes the manifest schema it writes and
+# cannot bump it, so it never uploads. The release workflow runs
+# scripts/winget-schema-guard.sh over the rendered manifests in dist/ to
+# move them to the current schema, then pushes them to the
+# shanewas/winget-pkgs fork and opens the microsoft/winget-pkgs pull
+# request itself (see .github/workflows/release.yml).
 winget:
   - name: wslx
     publisher: Shanewas
@@ -55,7 +58,7 @@ winget:
       - interop
       - cli
       - powershell
-    skip_upload: '{{ if envOrDefault "WINGET_TOKEN" "" }}false{{ else }}true{{ end }}'
+    skip_upload: true
     repository:
       owner: shanewas
       name: winget-pkgs
