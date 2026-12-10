@@ -192,6 +192,16 @@ func winVersionArgv(exe string) []string {
 	return []string{exe, "version"}
 }
 
+// wslVersionArgv builds the argv that asks the WSL-side wslx for its
+// version. It hops through a login shell (`bash -lc`, the documented
+// pattern for shell features) because `wsl.exe -e` direct exec does
+// not get the login PATH, and the README installs the WSL binary in
+// ~/.local/bin, which only the login PATH carries. The shell string
+// is a fixed constant; no input reaches it.
+func wslVersionArgv(wslExe string) []string {
+	return wslrun.HopArgv(wslExe, "", []string{"bash", "-lc", "wslx version"})
+}
+
 // queryOtherVersion runs the other side's `wslx version` through the
 // usual launch path for that direction and parses what it prints.
 func queryOtherVersion() (string, error) {
@@ -204,7 +214,7 @@ func queryOtherVersion() (string, error) {
 		}
 		argv = winVersionArgv(exe)
 	case detect.SideWindows:
-		argv = wslrun.HopArgv("wsl.exe", "", []string{"wslx", "version"})
+		argv = wslVersionArgv("wsl.exe")
 	default:
 		return "", fmt.Errorf("no other side to query from %s", runtime.GOOS)
 	}

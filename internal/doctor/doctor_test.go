@@ -73,6 +73,19 @@ func TestWinVersionArgv(t *testing.T) {
 	}
 }
 
+func TestWslVersionArgv(t *testing.T) {
+	got := wslVersionArgv("wsl.exe")
+	want := []string{"wsl.exe", "-e", "bash", "-lc", "wslx version"}
+	if len(got) != len(want) {
+		t.Fatalf("got %q want %q", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("got %q want %q", got, want)
+		}
+	}
+}
+
 func TestParseVersionOutput(t *testing.T) {
 	cases := []struct {
 		in      string
