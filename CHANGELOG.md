@@ -2,15 +2,7 @@
 
 ## [Unreleased]
 
-### Changed
-
-- Releases: GoReleaser now only renders the winget manifests. The
-  release workflow runs `scripts/winget-schema-guard.sh` over them —
-  rewriting `ManifestVersion` and the `$schema` references to the
-  pinned current schema (1.28.0) and failing the release on a manifest
-  it does not recognise — then pushes them to the winget-pkgs fork and
-  opens the pull request itself. GoReleaser's hardcoded schema can no
-  longer stall a submission the way it did for 0.1.2.
+## [0.2.0] - 2026-12-10
 
 ### Added
 
@@ -20,6 +12,21 @@
   or unreachable on the other side fails with its cause instead of
   hanging. The check is part of the `doctor --json` output like every
   other check.
+
+### Changed
+
+- Releases: GoReleaser now only renders the winget manifests. The
+  release workflow runs `scripts/winget-schema-guard.sh` over them —
+  rewriting `ManifestVersion` and the `$schema` references to the
+  pinned current schema (1.28.0) and failing the release on a manifest
+  it does not recognise — then pushes them to the winget-pkgs fork and
+  opens the pull request itself. GoReleaser's hardcoded schema can no
+  longer stall a submission the way it did for 0.1.2.
+- WSL1 was exercised live for the first time (2026-12-10, on a real
+  WSL1 distro): the full live battery passes, and `doctor` runs its
+  7 checks there, with the interop socket probe staying WSL2-only.
+  Before this, WSL1 support rested on the binfmt gate alone and had
+  never been run live.
 
 ## [0.1.2] - 2026-10-01
 

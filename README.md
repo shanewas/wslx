@@ -5,11 +5,12 @@ side for you: Windows tools and PowerShell from bash, Linux commands from
 PowerShell, paths translated, and a `doctor` that names the exact command
 to repair a broken bridge. No quoting tricks, no hangs.
 
-> Status: v0.1.x. CI builds and tests on Ubuntu (amd64, arm64) and Windows.
+> Status: v0.2.x. CI builds and tests on Ubuntu (amd64, arm64) and Windows.
 > GitHub runners ship without WSL, so the hop itself isn't under CI; run
-> the live battery in [CONTRIBUTING.md](CONTRIBUTING.md) on a real WSL2
-> machine before tagging. WSL1 is gated on the binfmt entry alone and hasn't
-> been exercised live yet.
+> the live battery in [CONTRIBUTING.md](CONTRIBUTING.md) on a real machine
+> before tagging. WSL1 is gated on the binfmt entry alone (it has no
+> interop socket to probe), and it was exercised live on 2026-12-10: the
+> full battery passed on a real WSL1 distro.
 
 ## Usage
 
@@ -145,13 +146,14 @@ Expand-Archive $Zip "$env:LOCALAPPDATA\wslx" -Force
 
 Open a new terminal afterwards; `wslx version` should print the version on both sides.
 
-Package managers (winget works once the manifest lands in
-microsoft/winget-pkgs; until then use the zip above):
+Package managers (Windows side). Each release publishes its winget
+manifest automatically, and the scoop bucket updates itself from the
+release page:
 
 ```powershell
+winget install Shanewas.wslx
 scoop bucket add wslx https://github.com/shanewas/scoop-bucket
 scoop install wslx
-winget install Shanewas.wslx
 ```
 
 From source (Go 1.22+), on either side:
